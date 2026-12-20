@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CPU Scheduling Simulator</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    margin: 0;
+    background: #101827;
+    color: white;
+    padding: 30px;
+}
+
+.container {
+    max-width: 1100px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    color: #38bdf8;
+}
+
+.subtitle {
+    text-align: center;
+    color: #94a3b8;
+    margin-bottom: 30px;
+}
+
+.card {
+    background: #1e293b;
+    padding: 22px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+}
+
+h2 {
+    color: #38bdf8;
+    font-size: 20px;
+}
+
+input, select, button {
+    padding: 11px;
+    border-radius: 7px;
+    border: none;
+    margin: 5px;
+}
+
+input, select {
+    background: #334155;
+    color: white;
+}
+
+button {
+    background: #0284c7;
+    color: white;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+button:hover {
+    background: #0369a1;
+}
+
+.delete {
+    background: #dc2626;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 15px;
+}
+
+th, td {
+    padding: 12px;
+    text-align: center;
+    border-bottom: 1px solid #475569;
+}
+
+th {
+    color: #38bdf8;
+}
+
+.gantt {
+    display: flex;
+    overflow-x: auto;
+    margin-top: 20px;
+    min-height: 65px;
+}
+
+.block {
+    min-width: 65px;
+    flex: 1;
+    background: #0284c7;
+    border: 2px solid #1e293b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    padding: 10px;
+}
+
+.results {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 15px;
+}
+
+.result-box {
+    background: #334155;
+    padding: 20px;
+    border-radius: 10px;
+    text-align: center;
+}
+
+.result-box strong {
+    display: block;
+    font-size: 25px;
+    color: #38bdf8;
+    margin-top: 10px;
+}
+
+.error {
+    color: #f87171;
+}
+
+@media(max-width:600px) {
+    body {
+        padding: 12px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>CPU Scheduling Simulator</h1>
+<p class="subtitle">İşletim Sistemleri - İşlemci Zamanlama Simülasyonu</p>
+
+<div class="card">
+
+<h2>İşlem Ekle</h2>
+
+<input type="text" id="name" placeholder="İşlem adı (P1)">
+<input type="number" id="arrival" placeholder="Geliş zamanı" min="0">
+<input type="number" id="burst" placeholder="Çalışma süresi" min="1">
+
+<button onclick="addProcess()">İşlem Ekle</button>
+
+<table>
+<thead>
+<tr>
+<th>İşlem</th>
+<th>Geliş Zamanı</th>
+<th>Çalışma Süresi</th>
+<th>İşlem</th>
+</tr>
+</thead>
+
+<tbody id="processTable"></tbody>
+</table>
+
+</div>
+
+<div class="card">
+
+<h2>Zamanlama Algoritması</h2>
+
+<select id="algorithm" onchange="toggleQuantum()">
+<option value="FCFS">FCFS - İlk Gelen İlk Çalışır</option>
+<option value="SJF">SJF - En Kısa İşlem Önce</option>
+<option value="RR">Round Robin - Döngüsel Zamanlama</option>
+</select>
+
+<input type="number" id="quantum" value="2" min="1"
+placeholder="Zaman dilimi">
+
+<button onclick="simulate()">Simülasyonu Başlat</button>
+<button onclick="resetAll()" class="delete">Temizle</button>
+
+<p id="error" class="error"></p>
+
+</div>
+
+<div class="card">
+
+<h2>Gantt Şeması</h2>
+<div id="gantt" class="gantt"></div>
+<div id="timeline"></div>
+
+</div>
+
+<div class="card">
+
+<h2>Simülasyon Sonuçları</h2>
+
+<div class="results">
+
+<div class="result-box">
+Ortalama Bekleme Süresi
+<strong id="waiting">-</strong>
+</div>
+
+<div class="result-box">
+Ortalama Tamamlanma Süresi
+<strong id="turnaround">-</strong>
+</div>
+
+<div class="result-box">
+Toplam İşlem Sayısı
+<strong id="count">-</strong>
+</div>
+
+</div>
+
+<table>
+<thead>
+<tr>
+<th>İşlem</th>
+<th>Başlangıç</th>
+<th>Bitiş</th>
+<th>Bekleme</th>
+<th>Dönüş</th>
+</tr>
+</thead>
+<tbody id="resultTable"></tbody>
+</table>
+
+</div>
+
+</div>
+
+<script>
+
+let processes = [];
+
+function addProcess() {
+
+    let name = document.getElementById("name").value.trim();
+    let arrival = Number(document.getElementById("arrival").value);
+    let burst = Number(document.getElementById("burst").value);
+
+    if (!name || processes.some(p => p.name === name) ||
+        document.getElementById("arrival").value === "" ||
+        document.getElementById("burst").value === "" ||
+        !Number.isInteger(arrival) || !Number.isInteger(burst) ||
+        arrival < 0 || burst <= 0) {
+
+        alert("Geçerli ve benzersiz işlem bilgileri giriniz.");
+        return;
+    }
+
+    processes.push({name, arrival, burst});
+
+    document.getElementById("name").value = "";
+    document.getElementById("arrival").value = "";
+    document.getElementById("burst").value = "";
+
+    showProcesses();
+}
+
+function showProcesses() {
+
+    let html = "";
+
+    processes.forEach((p, index) => {
+
+        html += `
+        <tr>
+        <td>${p.name}</td>
+        <td>${p.arrival}</td>
+        <td>${p.burst}</td>
+        <td>
+        <button class="delete" onclick="deleteProcess(${index})">
+        Sil
+        </button>
+        </td>
+        </tr>
+        `;
+
+    });
+
+    document.getElementById("processTable").innerHTML = html;
+}
+
+function deleteProcess(index) {
+    processes.splice(index, 1);
+    showProcesses();
+}
+
+function toggleQuantum() {
+    document.getElementById("quantum").style.display =
+        document.getElementById("algorithm").value === "RR"
+        ? "inline-block" : "none";
+}
+
+function simulate() {
+
+    if (processes.length === 0) {
+        alert("Önce işlem eklemelisiniz.");
+        return;
+    }
+
+    let algorithm = document.getElementById("algorithm").value;
+    let result;
+
+    document.getElementById("error").textContent = "";
+
+    if (algorithm === "FCFS") result = fcfs();
+    if (algorithm === "SJF") result = sjf();
+
+    if (algorithm === "RR") {
+
+        let quantum = Number(document.getElementById("quantum").value);
+
+        if (!Number.isInteger(quantum) || quantum <= 0) {
+            alert("Zaman dilimi pozitif bir tam sayı olmalıdır.");
+            return;
+        }
+
+        result = roundRobin(quantum);
+    }
+
+    showResults(result);
+}
+
+function fcfs() {
+
+    let sorted = processes.map(p => ({...p}))
+        .sort((a,b) => a.arrival - b.arrival ||
+                       processes.indexOf(a) - processes.indexOf(b));
+
+    let time = 0;
+    let timeline = [];
+
+    sorted.forEach(p => {
+
+        if (time < p.arrival) {
+            timeline.push({name:"BOŞ", start:time, end:p.arrival});
+            time = p.arrival;
+        }
+
+        let start = time;
+        time += p.burst;
+
+        timeline.push({
+            name:p.name,
+            start,
+            end:time
+        });
+
+    });
+
+    return calculate(timeline);
+}
+
+function sjf() {
+
+    let pending = processes.map(p => ({...p}));
+    let timeline = [];
+    let time = 0;
+
+    while (pending.length > 0) {
+
+        let available = pending.filter(p => p.arrival <= time);
+
+        if (available.length === 0) {
+            let next = Math.min(...pending.map(p => p.arrival));
+            timeline.push({name:"BOŞ", start:time, end:next});
+            time = next;
+            continue;
+        }
+
+        available.sort((a,b) => a.burst - b.burst ||
+            a.arrival - b.arrival ||
+            processes.indexOf(a) - processes.indexOf(b));
+
+        let p = available[0];
+        let start = time;
+        time += p.burst;
+
+        timeline.push({
+            name:p.name,
+            start,
+            end:time
+        });
+
+        pending = pending.filter(x => x.name !== p.name);
+    }
+
+    return calculate(timeline);
+}
+
+function roundRobin(quantum) {
+
+    let pending = processes.map((p,index) => ({
+        ...p,
+        remaining:p.burst,
+        index
+    })).sort((a,b) => a.arrival - b.arrival || a.index - b.index);
+
+    let queue = [];
+    let timeline = [];
+    let time = 0;
+    let i = 0;
+
+    while (i < pending.length || queue.length > 0) {
+
+        if (queue.length === 0 && i < pending.length &&
+            time < pending[i].arrival) {
+
+            timeline.push({
+                name:"BOŞ",
+                start:time,
+                end:pending[i].arrival
+            });
+
+            time = pending[i].arrival;
+        }
+
+        while (i < pending.length && pending[i].arrival <= time) {
+            queue.push(pending[i]);
+            i++;
+        }
+
+        let p = queue.shift();
+
+        let duration = Math.min(quantum, p.remaining);
+        let start = time;
+
+        time += duration;
+        p.remaining -= duration;
+
+        timeline.push({
+            name:p.name,
+            start,
+            end:time
+        });
+
+        while (i < pending.length && pending[i].arrival <= time) {
+            queue.push(pending[i]);
+            i++;
+        }
+
+        if (p.remaining > 0) {
+            queue.push(p);
+        }
+    }
+
+    return calculate(timeline);
+}
+
+function calculate(timeline) {
+
+    let stats = {};
+
+    processes.forEach(p => {
+        stats[p.name] = {
+            start:null,
+            completion:0
+        };
+    });
+
+    timeline.forEach(t => {
+
+        if (t.name === "BOŞ") return;
+
+        if (stats[t.name].start === null) {
+            stats[t.name].start = t.start;
+        }
+
+        stats[t.name].completion = t.end;
+    });
+
+    let results = processes.map(p => {
+
+        let completion = stats[p.name].completion;
+        let turnaround = completion - p.arrival;
+        let waiting = turnaround - p.burst;
+
+        return {
+            name:p.name,
+            start:stats[p.name].start,
+            completion,
+            turnaround,
+            waiting
+        };
+    });
+
+    return {timeline, results};
+}
+
+function showResults(data) {
+
+    let gantt = document.getElementById("gantt");
+    let timeline = document.getElementById("timeline");
+
+    gantt.innerHTML = "";
+
+    data.timeline.forEach(t => {
+
+        let block = document.createElement("div");
+        block.className = "block";
+        block.textContent = t.name;
+
+        block.style.flex = Math.max(1, t.end - t.start);
+
+        gantt.appendChild(block);
+
+    });
+
+    timeline.textContent = data.timeline.length
+        ? "Zaman: " + data.timeline.map(t => t.start)
+            .concat(data.timeline[data.timeline.length-1].end).join(" → ")
+        : "";
+
+    let totalWaiting = 0;
+    let totalTurnaround = 0;
+
+    let html = "";
+
+    data.results.forEach(r => {
+
+        totalWaiting += r.waiting;
+        totalTurnaround += r.turnaround;
+
+        html += `
+        <tr>
+        <td>${r.name}</td>
+        <td>${r.start}</td>
+        <td>${r.completion}</td>
+        <td>${r.waiting}</td>
+        <td>${r.turnaround}</td>
+        </tr>
+        `;
+
+    });
+
+    document.getElementById("resultTable").innerHTML = html;
+
+    document.getElementById("waiting").textContent =
+        (totalWaiting / data.results.length).toFixed(2);
+
+    document.getElementById("turnaround").textContent =
+        (totalTurnaround / data.results.length).toFixed(2);
+
+    document.getElementById("count").textContent =
+        data.results.length;
+}
+
+function resetAll() {
+
+    processes = [];
+
+    showProcesses();
+
+    document.getElementById("gantt").innerHTML = "";
+    document.getElementById("timeline").textContent = "";
+    document.getElementById("resultTable").innerHTML = "";
+
+    document.getElementById("waiting").textContent = "-";
+    document.getElementById("turnaround").textContent = "-";
+    document.getElementById("count").textContent = "-";
+    document.getElementById("error").textContent = "";
+}
+
+toggleQuantum();
+
+</script>
+
+</body>
+</html>
